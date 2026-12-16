@@ -1,5 +1,7 @@
 # UML Diagrams For The Solar Tracking System (Industrial Software Design Coursework1)
 
+This document stores all UML diagrams used in the Solar Tracking System.
+
 ---
 
 ## 1. Use Case Diagram
@@ -30,7 +32,7 @@ flowchart TD
 
 ---
 
-## 2. Component Diagram (Hardware + Software Blocks)
+## 2. Component Diagram
 
 ```mermaid
 flowchart TD
@@ -79,7 +81,7 @@ flowchart TD
 
 ---
 
-## 3. Sequence Diagram (Runtime Operation)
+## 3. Sequence Diagram
 
 ```mermaid
 sequenceDiagram
@@ -154,7 +156,7 @@ sequenceDiagram
 
 ---
 
-## 4. Activity Diagram (Main Control Algorithm – GH.4)
+## 4. Activity Diagram
 
 ```mermaid
 flowchart TD
@@ -178,7 +180,7 @@ flowchart TD
 ```
 ---
 
-## 5. State Machine Diagram (Controller States)
+## 5. State Machine Diagram
 
 ```mermaid
 stateDiagram-v2
@@ -193,34 +195,3 @@ stateDiagram-v2
 ```
 
 ---
-
-## 6. Deployment Diagram (Physical View)
-
-```mermaid
-flowchart TD
-    subgraph A["Solar Tracker Assembly"]
-        B["Arduino Nano (ATmega168)"]
-        C["SG90 Pan Servo (D7)"]
-        D["SG90 Tilt Servo (D8)"]
-        E["HG12322A Solar Cell"]
-        F["Voltage Divider (A7)"]
-        G["1602 I2C LCD (PCF8574)"]
-        H["3D-printed Stand + Cable Management"]
-    end
-
-    subgraph I["Power"]
-        J["5V Phone Charger (2A)"]
-    end
-
-    subgraph K["Development / Logging Host"]
-        L["Laptop (Arduino IDE + Serial Monitor)"]
-    end
-
-    J --> B
-    B --> C
-    B --> D
-    B --> F
-    F --> E
-    B --> G
-    B --> L
-```
