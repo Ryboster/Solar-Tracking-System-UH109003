@@ -2,60 +2,76 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 
-// -------------------- LCD (I2C) --------------------
+// -------------------- lcd -----------------
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 
-// -------------------- Servos & Pins --------------------
+// ------------------- pins ------------------
 const int servoDelay = 250;
 const int readDelay  = 5;
 const int increment  = 10;
 
-const int ServoXPin = 7;   // Pan
-const int ServoYPin = 8;   // Tilt
+const int ServoXPin = 7;   // pan
+const int ServoYPin = 8;   // tilt
 const int solarPin  = A7;
+const int ssrPin    = 2;   // SSR controlling LCD power. Added to manage limited power more effectively.
 
 Servo ServoX;
 Servo ServoY;
 
-// -------------------- Structures --------------------
+// ------------------ structs -----------------
 struct SolarData {
   float voltage;
   int x;
   int y;
 };
 
+// -------------------- LCD power control --------------------
+void setLCDPower(bool on) {
+  if (on) {
+    digitalWrite(ssrPin, HIGH);   // SSR on -> LCD powered
+    delay(500);                    // backpack needs time after being unpowered
+    Wire.begin();
+    delay(50);
+    lcd.init();
+    delay(50);
+    lcd.init();                    // second init after a power cycle is more reliable
+    lcd.display();
+    lcd.backlight();
+    lcd.clear();
+    delay(50);
+  } else {
+    digitalWrite(ssrPin, LOW);    // SSR off -> LCD disconnected
+    delay(50);
+  }
+}
+
 // -------------------- Voltage Reading --------------------
 float getSolarVoltage() {
   float total = 0.0;
-
   for (int i = 0; i < 10; i++) {
     total += analogRead(solarPin);
     delay(readDelay);
   }
-
   float average = total / 10.0;
-  float voltage = average * (5.0 / 1023.0);   // ADC → volts
-  return voltage * 2.0;                       // reverse voltage divider
+  float voltage = average * (5.0 / 1023.0);
+  return voltage * 2.0;
 }
 
 // -------------------- Full Scan (Startup) --------------------
 SolarData performFullScan() {
   SolarData bestReading;
-  bestReading.voltage = 0.0;   // important initialisation
+  bestReading.voltage = 0.0;
   bestReading.x = 0;
   bestReading.y = 0;
 
-  lcd.clear();
-  lcd.setCursor(0, 0);
-  lcd.print("STARTUP Scan...");
-
+  setLCDPower(false);               // LCD off while servos move
   Serial.println("=== STARTUP SCAN BEGIN ===");
 
   for (int x = 0; x <= 180; x += increment) {
     ServoX.write(x);
     delay(servoDelay);
 
-    for (int y = 0; y <= 180; y += increment) {
+    for (int y = 0; y <= 90; y += increment) { // Prevents mechanical collisions between the 2 servos
       ServoY.write(y);
       delay(servoDelay);
 
@@ -67,19 +83,6 @@ SolarData performFullScan() {
         bestReading.y = y;
       }
 
-      // LCD update (matches sequence diagram style)
-      lcd.setCursor(0, 0);
-      lcd.print("X:");
-      lcd.print(x);
-      lcd.print(" Y:");
-      lcd.print(y);
-      lcd.print("   ");
-
-      lcd.setCursor(0, 1);
-      lcd.print("STARTUP V:");
-      lcd.print(voltage, 2);
-
-      // Serial log
       Serial.print("Position X:");
       Serial.print(x);
       Serial.print(", Y:");
@@ -93,7 +96,7 @@ SolarData performFullScan() {
   return bestReading;
 }
 
-// -------------------- Local Scan around current position --------------------
+// -------------------- local scan --------------------
 SolarData performLocalScan(int currentX, int currentY) {
   SolarData bestReading;
   bestReading.voltage = 0.0;
@@ -103,8 +106,9 @@ SolarData performLocalScan(int currentX, int currentY) {
   int xStart = constrain(currentX - increment, 0, 180);
   int xEnd   = constrain(currentX + increment, 0, 180);
   int yStart = constrain(currentY - increment, 0, 180);
-  int yEnd   = constrain(currentY + increment, 0, 180);
+  int yEnd   = constrain(currentY + increment, 0, 90); // Prevents mechanical collisions between the 2 servos
 
+  setLCDPower(false);               // LCD off while servos move
   Serial.println("--- Local scan ---");
 
   for (int x = xStart; x <= xEnd; x += increment) {
@@ -135,13 +139,15 @@ SolarData performLocalScan(int currentX, int currentY) {
   return bestReading;
 }
 
-// -------------------- Move & Display Best --------------------
+// -------------------- move & display best --------------------
 void moveToBest(SolarData best, bool isStartup) {
   ServoX.write(best.x);
   ServoY.write(best.y);
-  delay(servoDelay * 2);   // extra settle time
+  delay(servoDelay * 2);            // servos still moving / settling
 
-  lcd.clear();
+  // Servos are now stopped -> turn LCD on and show update
+  setLCDPower(true);
+
   lcd.setCursor(0, 0);
   lcd.print("X:");
   lcd.print(best.x);
@@ -174,14 +180,14 @@ void moveToBest(SolarData best, bool isStartup) {
   }
 }
 
-// -------------------- Setup --------------------
+// -------------------- Initialization --------------------
 void setup() {
-  Serial.begin(9600);          // diagrams show 8600 (typo)
+  Serial.begin(9600);
   Wire.begin();
 
-  lcd.init();
-  lcd.backlight();
-  lcd.clear();
+  pinMode(ssrPin, OUTPUT);
+  setLCDPower(true);                // LCD on for startup messages
+
   lcd.setCursor(0, 0);
   lcd.print("Solar Tracker");
   lcd.setCursor(0, 1);
@@ -190,31 +196,38 @@ void setup() {
   ServoX.attach(ServoXPin);
   ServoY.attach(ServoYPin);
 
-  // Safe start position
   ServoX.write(0);
   ServoY.write(0);
   delay(1500);
 
   Serial.println("System initialised. Beginning startup scan.");
+  // LCD will be turned off as soon as the first scan starts
 }
 
-// -------------------- Main Loop --------------------
+// -------------------- main loop --------------------
 void loop() {
-  // 1. Full startup scan
   SolarData best = performFullScan();
   moveToBest(best, true);
 
-  // 2. Continuous tracking (local scans)
   while (true) {
-    delay(900);   // as shown in sequence diagram (adjust as needed)
+    delay(300000);                  // 5 min hold - LCD stays on
 
     SolarData localBest = performLocalScan(best.x, best.y);
 
-    // Only move if we found something better
     if (localBest.voltage > best.voltage) {
       best = localBest;
-      moveToBest(best, false);
+      moveToBest(best, false);      // turns LCD back on after move
     } else {
+      // No movement needed - make sure LCD is on and show status
+      setLCDPower(true);
+      lcd.setCursor(0, 0);
+      lcd.print("X:");
+      lcd.print(best.x);
+      lcd.print(" Y:");
+      lcd.print(best.y);
+      lcd.setCursor(0, 1);
+      lcd.print("Hold V:");
+      lcd.print(best.voltage, 2);
       Serial.println("No better position found. Holding.");
     }
   }
